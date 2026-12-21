@@ -662,10 +662,72 @@
     el.sDate.textContent = d.as_of || "—";
     el.sUpdated.textContent = d.updated_at_text || d.updated_at || "—";
     el.sSource.textContent = d.data_source || "—";
-    el.sStatusText.textContent = d.market_status || "—";
-    var stale = String(d.market_status || "").indexOf("⚠") !== -1;
-    el.sDot.className = "dot" + (stale ? " warn" : "");
+    var st = computeStatus(d, state.market);
+    el.sStatusText.textContent = st.text;
+    el.sDot.className = "dot" + (st.stale ? " warn" : "");
     el.sCount.textContent = (d.count !== undefined ? d.count : (d.stocks ? d.stocks.length : 0)) + " 只";
+  }
+
+  // ---------- 市场状态（按浏览器当前北京时间实时计算） ----------
+  function beijingNow() {
+    var now = new Date();
+    return new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
+  }
+
+  function parseYMD(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ""));
+    if (!m) return null;
+    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  }
+
+  function ymdOf(d) {
+    var mm = d.getMonth() + 1, dd = d.getDate();
+    return d.getFullYear() + "-" + (mm < 10 ? "0" + mm : mm) + "-" + (dd < 10 ? "0" + dd : dd);
+  }
+
+  function businessDaysBetween(asOfStr, todayStr) {
+    var a = parseYMD(asOfStr), b = parseYMD(todayStr);
+    if (!a || !b || b < a) return 0;
+    var n = 0, d = new Date(a.getTime() + 86400000);
+    while (d <= b) {
+      var w = d.getUTCDay();
+      if (w !== 0 && w !== 6) n++;
+      d = new Date(d.getTime() + 86400000);
+    }
+    return n;
+  }
+
+  function tradingPhase(market, bj) {
+    var wd = bj.getDay(); // 0=周日, 6=周六
+    var t = bj.getHours() * 60 + bj.getMinutes();
+    if (market === "cn") {
+      if (wd === 0 || wd === 6) return "休市";
+      if ((t >= 570 && t < 690) || (t >= 780 && t < 900)) return "交易中";
+      if (t >= 690 && t < 780) return "午间休市";
+      return "已收盘";
+    }
+    // 美股：按北京时间近似常规时段 21:30 – 次日 04:00
+    if (wd === 6) return t < 240 ? "交易中" : "休市";
+    if (wd === 0) return "休市";
+    if (wd === 1) return t < 240 ? "休市" : (t >= 1290 ? "交易中" : "已收盘");
+    return (t < 240 || t >= 1290) ? "交易中" : "已收盘";
+  }
+
+  function computeStatus(d, market) {
+    var label = market === "us" ? "美股" : "A股";
+    var bj = beijingNow();
+    var phase = tradingPhase(market, bj);
+    var gap = businessDaysBetween(d.as_of, ymdOf(bj));
+    var fresh, stale = false;
+    if (gap <= 0) {
+      fresh = "数据为最新";
+    } else if (gap === 1) {
+      fresh = "数据截至上一交易日";
+    } else {
+      fresh = "数据滞后约 " + gap + " 个交易日";
+      stale = true;
+    }
+    return { text: label + phase + " · " + fresh, stale: stale };
   }
 
   function render() {
