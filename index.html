@@ -332,7 +332,7 @@
     min-height: 320px;
     -webkit-overflow-scrolling: touch;
   }
-  table { width: 100%; min-width: 1080px; border-collapse: separate; border-spacing: 0; }
+  table { width: 100%; min-width: 1210px; border-collapse: separate; border-spacing: 0; }
   thead th {
     position: sticky; top: 0; z-index: 2;
     background: var(--head);
@@ -378,8 +378,8 @@
   td.code a .ext { margin-left: 4px; color: var(--muted-2); font-size: 10px; opacity: 0; transition: opacity .15s; }
   td.code a:hover .ext { opacity: 1; }
 
-  td.name { font-weight: 600; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
-  td.biz { color: var(--muted); font-size: 12.5px; max-width: 330px; min-width: 220px; line-height: 1.45; }
+  td.name { font-weight: 600; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+  td.biz { color: var(--muted); font-size: 12.5px; max-width: 320px; min-width: 185px; line-height: 1.45; }
 
   .rs {
     display: inline-flex; align-items: center; justify-content: center;
@@ -389,6 +389,18 @@
   }
   .rs.hi { background: var(--accent-soft); color: var(--accent-fg); }
   .rs.top { background: var(--gold-soft); color: var(--gold); }
+
+  /* RS 变化（5/20/60 日）：紧凑三连，正绿负红，缺失显示 - */
+  .rs-chg {
+    display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px;
+    white-space: nowrap; font-size: 11.5px; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .rs-chg .up { color: var(--dist-good); }
+  .rs-chg .down { color: var(--red); }
+  .rs-chg .flat { color: var(--muted-2); }
+  .rs-chg .sep { color: var(--muted-2); font-weight: 400; opacity: .55; }
+  th.rs-chg-col { min-width: 132px; }
 
   .pill {
     display: inline-block; padding: 2px 8px; border-radius: 999px;
@@ -469,7 +481,7 @@
     .meta-row { padding: 8px 12px; }
     .meta-row .hint { display: none; }
     .table-wrap { max-height: none; }
-    table { min-width: 980px; }
+    table { min-width: 1120px; }
     thead th, tbody td { padding: 8px 10px; }
   }
 </style>
@@ -558,7 +570,7 @@
 
     <div class="meta-row">
       <span id="resultCount">加载中…</span>
-      <span class="hint">点击表头排序 · 点击代码打开 TradingView 图表</span>
+      <span class="hint">点击表头排序 · 悬停 RS 变化看 5/20/60 日前绝对值 · 点击代码打开 TradingView 图表</span>
     </div>
 
     <div class="table-wrap" id="tableWrap">
@@ -572,7 +584,7 @@
   </section>
 
   <footer>
-    <span>数据来源：美股 stockscreen-mcp（Minervini 预设） · A股 akshare 本地全量独立重算。仅供研究参考，不构成投资建议。</span>
+    <span>数据来源：美股 yfinance本地独立重算 · A股 akshare本地全量独立重算。仅供研究参考，不构成投资建议。</span>
     <span><a href="https://github.com/love2dream/minervini-dashboard" target="_blank" rel="noopener">GitHub 仓库</a> · 数据由选股工作区定时任务自动推送</span>
   </footer>
 </main>
@@ -659,6 +671,7 @@
       { key: "name", label: "名称", sortable: true, cls: "name" },
       { key: "biz", label: "核心业务", sortable: true, cls: "biz" },
       { key: "rs", label: "RS", sortable: true, num: true, cls: "rs-col" },
+      { key: "rs_20d_chg", label: "RS变化 (5/20/60日)", sortable: true, num: true, cls: "rs-chg-col" },
       { key: "group_rank", label: "行业组排名", sortable: true, num: true },
       { key: "price", label: priceLabel + "(" + (units.price || (market === "us" ? "美元" : "元")) + ")", sortable: true, num: true },
       { key: "mcap", label: "总市值(" + (units.mcap || (market === "us" ? "亿美元" : "亿元")) + ")", sortable: true, num: true },
@@ -714,7 +727,10 @@
       if (!c.sortable) return '<th class="' + (c.cls || "") + '">' + esc(c.label) + "</th>";
       var sorted = state.sortKey === c.key;
       var arrow = sorted ? (state.sortDir === "asc" ? "▲" : "▼") : "↕";
-      return '<th class="sortable ' + (c.cls || "") + (c.num ? " num" : "") + (sorted ? " sorted" : "") + '" data-key="' + esc(c.key) + '" title="点击排序">' +
+      var tip = c.key === "rs_20d_chg"
+        ? "点击按 20 日 RS 变化排序 · 单元格显示 5/20/60 日 RS 变化，悬停看历史绝对值"
+        : "点击排序";
+      return '<th class="sortable ' + (c.cls || "") + (c.num ? " num" : "") + (sorted ? " sorted" : "") + '" data-key="' + esc(c.key) + '" title="' + esc(tip) + '">' +
         esc(c.label) + '<span class="arrow">' + arrow + "</span></th>";
     }).join("");
     el.thead.innerHTML = html;
@@ -739,6 +755,7 @@
         if (c.cls) cls.push(c.cls);
         if (c.num) cls.push("num");
         var content = "";
+        var tdTitle = "";
 
         switch (c.key) {
           case "_idx":
@@ -760,6 +777,21 @@
           case "rs":
             var rsCls = s.rs >= 95 ? "top" : (s.rs >= 90 ? "hi" : "");
             content = '<span class="rs ' + rsCls + '">' + esc(s.rs === null || s.rs === undefined ? "—" : s.rs) + "</span>";
+            break;
+          case "rs_20d_chg":
+            var chgItems = [
+              { label: "5日前", chg: num(s.rs_5d_chg), abs: num(s.rs_5d) },
+              { label: "20日前", chg: num(s.rs_20d_chg), abs: num(s.rs_20d) },
+              { label: "60日前", chg: num(s.rs_60d_chg), abs: num(s.rs_60d) }
+            ];
+            tdTitle = chgItems.map(function (it) {
+              return it.label + ": " + (it.abs === null ? "-" : it.abs);
+            }).join(" | ");
+            content = '<span class="rs-chg">' + chgItems.map(function (it) {
+              if (it.chg === null) return '<span class="flat">-</span>';
+              var cc = it.chg > 0 ? "up" : (it.chg < 0 ? "down" : "flat");
+              return '<span class="' + cc + '">' + (it.chg > 0 ? "+" : "") + it.chg + "</span>";
+            }).join('<span class="sep">/</span>') + "</span>";
             break;
           case "group_rank":
             content = s.group_rank === null || s.group_rank === undefined ? "—" : esc(s.group_rank);
@@ -796,7 +828,7 @@
           default:
             content = esc(s[c.key] === null || s[c.key] === undefined ? "—" : s[c.key]);
         }
-        return '<td class="' + cls.join(" ") + '">' + content + "</td>";
+        return '<td class="' + cls.join(" ") + '"' + (tdTitle ? ' title="' + esc(tdTitle) + '"' : "") + '>' + content + "</td>";
       }).join("");
       return "<tr>" + tds + "</tr>";
     }).join("");
