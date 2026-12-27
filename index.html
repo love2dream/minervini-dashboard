@@ -211,6 +211,26 @@
     box-shadow: var(--switch-us-shadow);
   }
 
+  /* ---------- 美股主池 / 快车道 切换 ---------- */
+  .pool-switch {
+    display: inline-flex; padding: 3px; gap: 3px;
+    background: var(--input-bg); border: 1px solid var(--line);
+    border-radius: 10px; flex: 0 0 auto;
+  }
+  .pool-switch[hidden] { display: none; }
+  .pool-switch button {
+    border: 0; background: transparent; cursor: pointer;
+    padding: 6px 11px; border-radius: 7px;
+    font-size: 12.5px; font-weight: 600; color: var(--muted);
+    white-space: nowrap; transition: background .18s, color .18s, box-shadow .18s;
+  }
+  .pool-switch button:hover { color: var(--text); }
+  .pool-switch button.active {
+    background: var(--blue-soft); color: var(--blue-fg);
+    box-shadow: 0 0 0 1px rgba(96, 165, 250, .35);
+  }
+  .pool-switch .ps-en { font-size: 11px; font-weight: 500; opacity: .72; }
+
   .theme-toggle {
     width: 38px; height: 38px; flex: 0 0 38px;
     display: grid; place-items: center;
@@ -286,6 +306,7 @@
   .search input:focus { border-color: var(--focus-ring); box-shadow: 0 0 0 3px var(--focus-glow); }
 
   .select-wrap { position: relative; }
+  .select-wrap[hidden] { display: none; }
   .select-wrap select {
     appearance: none; -webkit-appearance: none;
     height: 38px; padding: 0 30px 0 12px;
@@ -465,6 +486,9 @@
     .market-switch { padding: 3px; gap: 2px; border-radius: 10px; }
     .market-switch button { padding: 6px 9px; font-size: 12px; border-radius: 8px; }
     .market-switch .ms-en { display: none; }
+    .pool-switch { padding: 2px; gap: 2px; border-radius: 9px; }
+    .pool-switch button { padding: 5px 8px; font-size: 11.5px; border-radius: 7px; }
+    .pool-switch .ps-en { display: none; }
     .theme-toggle { width: 32px; height: 32px; flex-basis: 32px; border-radius: 9px; }
     .theme-toggle svg { width: 15px; height: 15px; }
     main { padding: 14px 0 28px; }
@@ -536,18 +560,22 @@
       <div class="v" id="s-status"><span class="dot" id="s-dot"></span><span id="s-status-text">—</span></div>
     </div>
     <div class="stat">
-      <div class="k">入选总数</div>
+      <div class="k" id="s-count-k">入选总数</div>
       <div class="v num" id="s-count">—</div>
     </div>
   </section>
 
   <section class="panel">
     <div class="toolbar">
+      <div class="pool-switch" id="poolSwitch" role="tablist" aria-label="美股选股池切换" hidden>
+        <button type="button" role="tab" data-pool="main" class="active" aria-selected="true">主池 <span class="ps-en">Main</span></button>
+        <button type="button" role="tab" data-pool="fast" aria-selected="false">快车道 <span class="ps-en">Fast Track</span></button>
+      </div>
       <div class="search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="搜索代码 / 名称 / 业务简介…" autocomplete="off" spellcheck="false" aria-label="搜索">
       </div>
-      <div class="select-wrap">
+      <div class="select-wrap" id="rsWrap">
         <select id="rsFilter" aria-label="RS 筛选">
           <option value="0">RS 全部</option>
           <option value="80" selected>RS ≥ 80</option>
@@ -555,7 +583,7 @@
           <option value="95">RS ≥ 95</option>
         </select>
       </div>
-      <div class="select-wrap">
+      <div class="select-wrap" id="distWrap">
         <select id="distFilter" aria-label="距 52 周高点筛选">
           <option value="999" selected>距 52 周高 全部</option>
           <option value="5">距 52 周高 ≤ 5%</option>
@@ -570,7 +598,7 @@
 
     <div class="meta-row">
       <span id="resultCount">加载中…</span>
-      <span class="hint">点击表头排序 · 悬停 RS 变化看 5/20/60 日前绝对值 · 点击代码打开 TradingView 图表</span>
+      <span class="hint" id="metaHint">点击表头排序 · 悬停 RS 变化看 5/20/60 日前绝对值 · 点击代码打开 TradingView 图表</span>
     </div>
 
     <div class="table-wrap" id="tableWrap">
@@ -602,6 +630,7 @@
 
   var state = {
     market: "us",
+    pool: "main",
     data: { us: null, cn: null },
     loading: { us: false, cn: false },
     error: { us: null, cn: null },
@@ -614,9 +643,13 @@
 
   var el = {
     tabs: Array.prototype.slice.call(document.querySelectorAll(".market-switch button")),
+    poolSwitch: document.getElementById("poolSwitch"),
+    poolBtns: Array.prototype.slice.call(document.querySelectorAll("#poolSwitch button")),
     q: document.getElementById("q"),
     rs: document.getElementById("rsFilter"),
+    rsWrap: document.getElementById("rsWrap"),
     dist: document.getElementById("distFilter"),
+    distWrap: document.getElementById("distWrap"),
     copyBtn: document.getElementById("copyBtn"),
     copyLabel: document.getElementById("copyLabel"),
     thead: document.getElementById("thead"),
@@ -625,11 +658,13 @@
     empty: document.getElementById("empty"),
     table: document.getElementById("table"),
     resultCount: document.getElementById("resultCount"),
+    metaHint: document.getElementById("metaHint"),
     sDate: document.getElementById("s-date"),
     sUpdated: document.getElementById("s-updated"),
     sSource: document.getElementById("s-source"),
     sStatusText: document.getElementById("s-status-text"),
     sDot: document.getElementById("s-dot"),
+    sCountK: document.getElementById("s-count-k"),
     sCount: document.getElementById("s-count"),
     toast: document.getElementById("toast"),
     themeToggle: document.getElementById("themeToggle"),
@@ -688,18 +723,49 @@
     return cols;
   }
 
+  function isFastPool() { return state.market === "us" && state.pool === "fast"; }
+
+  function fastColumns() {
+    return [
+      { key: "_idx", label: "#", sortable: false, cls: "idx" },
+      { key: "tv", label: "TV 代码", sortable: true, cls: "code", sticky: true },
+      { key: "name", label: "名称", sortable: true, cls: "name" },
+      { key: "biz", label: "核心业务", sortable: true, cls: "biz" },
+      { key: "dist_ema21", label: "距21EMA(%)", sortable: true, num: true },
+      { key: "rank_20d", label: "20日涨幅排名", sortable: true, num: true },
+      { key: "rank_63d", label: "63日涨幅排名", sortable: true, num: true },
+      { key: "dist_high", label: "距52周高(%)", sortable: true, num: true },
+      { key: "rs", label: "RS", sortable: true, num: true, cls: "rs-col" },
+      { key: "sales_growth", label: "营收增速(%)", sortable: true, num: true },
+      { key: "ret_20d", label: "20日涨幅(%)", sortable: true, num: true },
+      { key: "ret_63d", label: "63日涨幅(%)", sortable: true, num: true },
+      { key: "price", label: "股价(美元)", sortable: true, num: true },
+      { key: "mcap", label: "总市值(亿美元)", sortable: true, num: true },
+      { key: "amount", label: "日均成交额(万美元)", sortable: true, num: true }
+    ];
+  }
+
   function currentData() { return state.data[state.market]; }
+
+  function poolRows(d) {
+    if (!d) return [];
+    if (isFastPool()) return d.fast_track || [];
+    return d.stocks || [];
+  }
 
   function getFiltered() {
     var d = currentData();
-    if (!d || !d.stocks) return [];
+    var fast = isFastPool();
+    if (!d) return [];
     var q = state.query.trim().toLowerCase();
     var rsMin = state.rsMin;
     var distMax = state.distMax;
 
-    var rows = d.stocks.filter(function (s) {
-      if (rsMin > 0 && (s.rs === null || s.rs === undefined || s.rs < rsMin)) return false;
-      if (distMax < 999 && (s.dist_high === null || s.dist_high === undefined || s.dist_high > distMax)) return false;
+    var rows = poolRows(d).filter(function (s) {
+      if (!fast) {
+        if (rsMin > 0 && (s.rs === null || s.rs === undefined || s.rs < rsMin)) return false;
+        if (distMax < 999 && (s.dist_high === null || s.dist_high === undefined || s.dist_high > distMax)) return false;
+      }
       if (q) {
         var hay = [s.symbol, s.tv, s.name, s.biz].join(" ").toLowerCase();
         if (hay.indexOf(q) === -1) return false;
@@ -729,7 +795,9 @@
       var arrow = sorted ? (state.sortDir === "asc" ? "▲" : "▼") : "↕";
       var tip = c.key === "rs_20d_chg"
         ? "点击按 20 日 RS 变化排序 · 单元格显示 5/20/60 日 RS 变化，悬停看历史绝对值"
-        : "点击排序";
+        : (c.key === "rank_20d" || c.key === "rank_63d"
+          ? "流动性池内横截面 0~100 百分位（越高越强），点击排序"
+          : "点击排序");
       return '<th class="sortable ' + (c.cls || "") + (c.num ? " num" : "") + (sorted ? " sorted" : "") + '" data-key="' + esc(c.key) + '" title="' + esc(tip) + '">' +
         esc(c.label) + '<span class="arrow">' + arrow + "</span></th>";
     }).join("");
@@ -814,6 +882,23 @@
             var sg = num(s.sales_growth);
             content = sg === null ? "—" : '<span class="' + (sg < 0 ? "neg" : "val-muted") + '">' + fmt(sg, 1) + "</span>";
             break;
+          case "dist_ema21":
+            var de = num(s.dist_ema21);
+            var decls = de === null ? "val-muted" : (de <= 2 ? "dist-good" : "val-strong");
+            content = de === null ? "—" : '<span class="' + decls + '">' + fmtSigned(de, 2) + "</span>";
+            break;
+          case "rank_20d":
+          case "rank_63d":
+            var rk = num(s[c.key]);
+            content = rk === null ? "—" : (rk >= 95
+              ? '<span class="pill ready">' + fmt(rk, 1) + "</span>"
+              : '<span class="val-muted">' + fmt(rk, 1) + "</span>");
+            break;
+          case "ret_20d":
+          case "ret_63d":
+            var rr = num(s[c.key]);
+            content = rr === null ? "—" : '<span class="' + (rr < 0 ? "neg" : "val-strong") + '">' + fmtSigned(rr, 1) + "</span>";
+            break;
           case "trend_template":
             content = esc(s.trend_template || "—");
             break;
@@ -841,6 +926,7 @@
       el.sUpdated.textContent = "—";
       el.sSource.textContent = "—";
       el.sStatusText.textContent = "—";
+      if (el.sCountK) el.sCountK.textContent = isFastPool() ? "快车道数量" : "入选总数";
       el.sCount.textContent = "—";
       return;
     }
@@ -850,7 +936,13 @@
     var st = computeStatus(d, state.market);
     el.sStatusText.textContent = st.text;
     el.sDot.className = "dot" + (st.stale ? " warn" : "");
-    el.sCount.textContent = (d.count !== undefined ? d.count : (d.stocks ? d.stocks.length : 0)) + " 只";
+    if (isFastPool()) {
+      if (el.sCountK) el.sCountK.textContent = "快车道数量";
+      el.sCount.textContent = ((d.fast_track && d.fast_track.length) || 0) + " 只";
+    } else {
+      if (el.sCountK) el.sCountK.textContent = "入选总数";
+      el.sCount.textContent = (d.count !== undefined ? d.count : (d.stocks ? d.stocks.length : 0)) + " 只";
+    }
   }
 
   // ---------- 市场状态（按浏览器当前北京时间实时计算） ----------
@@ -917,6 +1009,7 @@
 
   function render() {
     var d = currentData();
+    var fast = isFastPool();
     document.body.setAttribute("data-market", state.market);
     el.copyBtn.setAttribute("data-market", state.market);
     el.tabs.forEach(function (b) {
@@ -924,6 +1017,19 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
     });
+    if (el.poolSwitch) el.poolSwitch.hidden = state.market !== "us";
+    el.poolBtns.forEach(function (b) {
+      var on = b.getAttribute("data-pool") === (fast ? "fast" : "main");
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    if (el.rsWrap) el.rsWrap.hidden = fast;
+    if (el.distWrap) el.distWrap.hidden = fast;
+    if (el.metaHint) {
+      el.metaHint.textContent = fast
+        ? "快车道：close>SMA200 且 EMA10>EMA21 · 20/63日涨幅排名≥95 · 距21EMA -1%~+5% · 距52周高≤20% · 点击表头排序"
+        : "点击表头排序 · 悬停 RS 变化看 5/20/60 日前绝对值 · 点击代码打开 TradingView 图表";
+    }
 
     if (state.loading[state.market] && !d) {
       el.loading.style.display = "";
@@ -946,15 +1052,15 @@
 
     el.loading.style.display = "none";
     renderStats(d);
-    var cols = columnsFor(state.market, d);
+    var cols = fast ? fastColumns() : columnsFor(state.market, d);
     renderHead(cols);
     var rows = getFiltered();
     renderBody(cols, rows);
 
-    var total = d.stocks ? d.stocks.length : 0;
+    var total = poolRows(d).length;
     el.resultCount.innerHTML = "当前显示 <strong>" + rows.length + "</strong> / 共 <strong>" + total + "</strong> 只" +
       (rows.length ? "　·　按 <strong>" + esc(labelOf(cols, state.sortKey)) + (state.sortDir === "asc" ? " ↑" : " ↓") + "</strong> 排序" : "");
-    el.copyLabel.textContent = "复制 TV 代码 (" + rows.length + ")";
+    el.copyLabel.textContent = (fast ? "复制快车道 TV 代码 (" : "复制 TV 代码 (") + rows.length + ")";
   }
 
   function labelOf(cols, key) {
@@ -987,11 +1093,22 @@
   function switchMarket(market) {
     if (market !== "us" && market !== "cn") market = "us";
     state.market = market;
+    state.pool = "main";
     state.sortKey = "rs";
     state.sortDir = "desc";
     try { localStorage.setItem(MARKET_KEY, market); } catch (e) {}
     render();
     load(market);
+  }
+
+  function switchPool(pool) {
+    if (state.market !== "us") pool = "main";
+    pool = pool === "fast" ? "fast" : "main";
+    if (pool === state.pool) return;
+    state.pool = pool;
+    state.sortKey = pool === "fast" ? "rank_20d" : "rs";
+    state.sortDir = "desc";
+    render();
   }
 
   function toast(msg, isErr) {
@@ -1035,6 +1152,10 @@
     b.addEventListener("click", function () { switchMarket(b.getAttribute("data-market")); });
   });
 
+  el.poolBtns.forEach(function (b) {
+    b.addEventListener("click", function () { switchPool(b.getAttribute("data-pool")); });
+  });
+
   el.q.addEventListener("input", function () {
     state.query = el.q.value || "";
     render();
@@ -1071,7 +1192,7 @@
     }
     var text = rows.map(function (s) { return s.tv; }).join(",");
     copyText(text).then(function () {
-      toast("已复制 " + rows.length + " 个 TradingView 代码");
+      toast("已复制 " + rows.length + " 个" + (isFastPool() ? "快车道 " : " ") + "TradingView 代码");
     }).catch(function () {
       toast("复制失败，请手动选择复制", true);
     });
